@@ -54,6 +54,8 @@
   @media (prefers-reduced-motion: reduce) { body.party { animation: none; background-color: #3a0f3a; } }
   #rain { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; display: none; }
   body.rain #rain { display: block; }
+  #stones { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; display: none; }
+  body.party #stones { display: block; }
   #gameover {
     position: fixed; inset: 0; z-index: 8; pointer-events: none;
     display: none; align-items: center; justify-content: center;
@@ -150,6 +152,7 @@
 </head>
 <body>
   <canvas id="rain"></canvas>
+  <canvas id="stones"></canvas>
   <div id="gameover" aria-hidden="true">GAME OVER</div>
   <h1>Wann fällt der Benshammer?</h1>
   <p class="sub" id="sub">Der Hammer fällt am 21. Januar 2027.</p>
@@ -358,6 +361,56 @@ function drawGauge(progress) {
   document.getElementById("gauge").innerHTML = out;
 }
 
+// Mörpelstones: pixelige Steine, die in der Party-Phase vom Himmel regnen
+const sCanvas = document.getElementById("stones");
+const sCtx = sCanvas.getContext("2d");
+const STONE = ["..XXXX..", ".XXXXXX.", "XXHHXXXX", "XHHXXXXD", "XXXXXXDD", "XXXXXDDD", ".XXDDDD.", "..DDDD.."];
+const STONE_COLORS = [["#9a9aa8", "#d4d4e0", "#5c5c6e"], ["#a0785a", "#d9b08c", "#6a4a34"], ["#7a8f7a", "#b8d0b8", "#4a5e4a"], ["#8f7ab0", "#c8b8ec", "#5a4a80"]];
+const stoneSprites = STONE_COLORS.map(([x, h, d]) => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 8;
+  const g = c.getContext("2d");
+  STONE.forEach((row, y) => [...row].forEach((ch, xx) => {
+    if (ch === ".") return;
+    g.fillStyle = ch === "X" ? x : ch === "H" ? h : d;
+    g.fillRect(xx, y, 1, 1);
+  }));
+  return c;
+});
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let stones = [], stoning = false;
+function newStone(anywhere) {
+  const size = [3, 4, 5, 6, 8][Math.floor(Math.random() * 5)];
+  return {
+    x: Math.random() * sCanvas.width,
+    y: anywhere ? Math.random() * sCanvas.height : -size * 8 - Math.random() * sCanvas.height * 0.5,
+    size, v: 2 + Math.random() * 5, sp: stoneSprites[Math.floor(Math.random() * stoneSprites.length)]
+  };
+}
+function resizeStones() {
+  sCanvas.width = innerWidth;
+  sCanvas.height = innerHeight;
+  stones = Array.from({ length: Math.ceil(innerWidth / 8) }, () => newStone(true));
+}
+function stoneFrame() {
+  if (!stoning) return;
+  sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+  sCtx.imageSmoothingEnabled = false;
+  for (let i = 0; i < stones.length; i++) {
+    const st = stones[i];
+    sCtx.drawImage(st.sp, Math.floor(st.x), Math.floor(st.y), st.size * 8, st.size * 8);
+    st.y += st.v;
+    if (st.y > sCanvas.height) stones[i] = newStone(false);
+  }
+  requestAnimationFrame(stoneFrame);
+}
+function setStones(on) {
+  if (on === stoning) return;
+  stoning = on;
+  if (on && !reduceMotion) { resizeStones(); stoneFrame(); }
+  else if (!on) sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+}
+
 function currentPhase(today) {
   if (override) return override;
   if (today >= AFTER) return "rain";
@@ -376,6 +429,7 @@ function update() {
   document.body.classList.toggle("party", phase === "party");
   document.body.classList.toggle("rain", phase === "rain");
   setRain(phase === "rain");
+  setStones(phase === "party");
   document.getElementById("sub").textContent =
     phase === "party" ? "Der Hammer ist gefallen. Zeit zum abbauen"
     : phase === "rain" ? "Der Hammer fällt am ?"
@@ -395,7 +449,7 @@ function update() {
   stage.classList.remove("hit");
   if (phase === "party") { void stage.offsetWidth; stage.classList.add("hit"); }
 }
-window.addEventListener("resize", () => { update(); if (raining) resizeRain(); });
+window.addEventListener("resize", () => { update(); if (raining) resizeRain(); if (stoning) resizeStones(); });
 window.addEventListener("load", update);
 update();
 setInterval(update, 60 * 1000);
