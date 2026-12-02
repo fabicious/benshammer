@@ -364,14 +364,14 @@ function drawGauge(progress) {
 // Mörpelstones: pixelige Steine, die in der Party-Phase vom Himmel regnen
 const sCanvas = document.getElementById("stones");
 const sCtx = sCanvas.getContext("2d");
-const STONE = ["...XXXX...", "..XXHHXX..", ".XXHHXXXD.", "XXHXXXXXDD", "XXXXXXXXDD", "XXXXXXXDDD", "XXXXXXDDDD", ".XXXXDDDD.", "..XDDDDD..", "...DDDD..."];
+const STONE = ["...XXXXXX...", ".XXHHHXXXXD.", "XXHHHXXXXXDD", "XXHXXXXXXXDD", "XXXXXXXXXDDD", "XXXXXXXXDDDD", ".XXXDDDDDDD.", "...DDDDDD..."];
 // [Basis, Licht, Schatten] in Blauviolett
 const STONE_COLORS = [["#5a5cec", "#a8b0ff", "#2e2e90"], ["#7a52ea", "#c4a6ff", "#422a8c"], ["#6a56ee", "#b4a8ff", "#34298e"]];
 // grünes Funkeln: pro Frame andere Pixel
-const SHIMMER = [[[4, 4], [2, 2]], [[6, 6], [7, 3]], [[3, 7], [5, 2]]];
+const SHIMMER = [[[5, 3], [8, 2]], [[3, 4], [7, 5]], [[9, 3], [4, 2]]];
 const stoneSprites = STONE_COLORS.map(([x, h, d]) => SHIMMER.map(spots => {
   const c = document.createElement("canvas");
-  c.width = c.height = 10;
+  c.width = 12; c.height = 8;
   const g = c.getContext("2d");
   STONE.forEach((row, y) => [...row].forEach((ch, xx) => {
     if (ch === ".") return;
@@ -402,7 +402,7 @@ function newStone(anywhere) {
   const size = [2, 3, 4, 5, 6][Math.floor(Math.random() * 5)];
   return {
     x: Math.random() * sCanvas.width,
-    y: anywhere ? Math.random() * sCanvas.height : -size * 10 - Math.random() * sCanvas.height * 0.5,
+    y: anywhere ? Math.random() * sCanvas.height : -size * 8 - Math.random() * sCanvas.height * 0.5,
     size, v: 2 + Math.random() * 5, sp: stoneSprites[Math.floor(Math.random() * stoneSprites.length)], ph: Math.floor(Math.random() * 3)
   };
 }
@@ -417,11 +417,11 @@ function stoneFrame() {
   sCtx.imageSmoothingEnabled = false;
   for (let i = 0; i < stones.length; i++) {
     const st = stones[i];
-    const px = st.size * 8;
+    const pw = st.size * 12, ph = st.size * 8;
     sCtx.imageSmoothingEnabled = true;
-    sCtx.drawImage(glow, st.x - px * 0.4, st.y - px * 0.4, px * 1.8, px * 1.8);
+    sCtx.drawImage(glow, st.x - pw * 0.4, st.y - ph * 0.8, pw * 1.8, ph * 2.6);
     sCtx.imageSmoothingEnabled = false;
-    sCtx.drawImage(st.sp[(Math.floor(performance.now() / 180) + st.ph) % 3], Math.floor(st.x), Math.floor(st.y), px, px);
+    sCtx.drawImage(st.sp[(Math.floor(performance.now() / 180) + st.ph) % 3], Math.floor(st.x), Math.floor(st.y), pw, ph);
     st.y += st.v;
     if (st.y > sCanvas.height) stones[i] = newStone(false);
   }
