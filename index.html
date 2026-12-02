@@ -292,9 +292,9 @@ const AFTER = Date.UTC(2027, 0, 24);   // 24.01.2027: Hammer wieder oben, es reg
 const DAY = 86400000;
 const RAIN_TEXT = "Der Hammer ist gefallen – jetzt hängt er wieder oben und es regnet. Insert Coin, um es noch einmal zu versuchen.";
 
-// Geheimcodes: "johnny" simuliert 0 Tage (Party-Phase), "karete" die Regen-Phase.
+// Geheimcodes: "karete" simuliert 0 Tage (Party-Phase), "johnny" die Regen-Phase.
 // Derselbe Code nochmal = zurück zur echten Phase.
-const CODES = { johnny: "party", karete: "rain" };
+const CODES = { karete: "party", johnny: "rain" };
 let override = null;
 let typed = "";
 window.addEventListener("keydown", e => {
