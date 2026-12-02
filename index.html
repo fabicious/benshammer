@@ -55,7 +55,17 @@
   #rain { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; display: none; }
   body.rain #rain { display: block; }
   #stones { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; display: none; }
-  body.party #stones { display: block; }
+  #pile { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; display: none; }
+  body.party #stones, body.party #pile { display: block; }
+  #finale {
+    position: fixed; inset: 0; z-index: 9; display: none;
+    background: #000 url("skater.jpeg") center / cover no-repeat;
+    align-items: center; justify-content: center; text-align: center; padding: 24px;
+    font-size: .8rem; line-height: 2; color: var(--accent);
+  }
+  body.finale #finale { display: flex; }
+  #finale span { display: none; }
+  #finale.noimg span { display: block; }
   #gameover {
     position: fixed; inset: 0; z-index: 8; pointer-events: none;
     display: none; align-items: center; justify-content: center;
@@ -152,6 +162,8 @@
 </head>
 <body>
   <canvas id="rain"></canvas>
+  <div id="finale"><span>Hier kommt das Bild hin:<br>lege <b>skater.jpeg</b> neben die index.html</span></div>
+  <canvas id="pile"></canvas>
   <canvas id="stones"></canvas>
   <div id="gameover" aria-hidden="true">GAME OVER</div>
   <h1>Wann fällt der Benshammer?</h1>
@@ -403,23 +415,90 @@ const glow = (() => {
   return c;
 })();
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let stones = [], stoning = false;
-function newStone(anywhere) {
+const pCanvas = document.getElementById("pile");
+const pCtx = pCanvas.getContext("2d");
+const finale = document.getElementById("finale");
+const finaleProbe = new Image();
+finaleProbe.onerror = () => finale.classList.add("noimg");
+finaleProbe.src = "skater.jpeg";
+
+const SKATE_MS = 6000, TILE = 40;
+let stones = [], tiles = [];
+let stoning = false, stoneState = "off";   // off | falling | skating | done
+let skateStart = 0, loopId = 0, exploded = false;
+
+// Ein Skater, "gemalt" in MS Paint: 64x64 Pixel, krumme Linien, schwarze Umrisse
+const skater = (() => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const dot = (x, y, t, col) => { g.fillStyle = col; g.fillRect(Math.round(x - t / 2), Math.round(y - t / 2), t, t); };
+  const line = (x0, y0, x1, y1, t, col) => {
+    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let i = 0; i <= n; i++) dot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, t, col);
+  };
+  const limb = (x0, y0, x1, y1, t, col) => { line(x0, y0, x1, y1, t + 2, "#000"); line(x0, y0, x1, y1, t, col); };
+  const disc = (cx, cy, r, fill) => {
+    for (let y = cy - r - 1; y <= cy + r + 1; y++) for (let x = cx - r - 1; x <= cx + r + 1; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d <= r + 0.5) { g.fillStyle = d > r - 1 ? "#000" : fill; g.fillRect(x, y, 1, 1); }
+    }
+  };
+  limb(6, 57, 55, 53, 3, "#c8742c");                 // Board (schief)
+  disc(14, 60, 3, "#aaa"); disc(47, 57, 3, "#aaa");  // Räder (nicht ganz am Board)
+  limb(30, 39, 21, 55, 4, "#2244dd");                // Beine
+  limb(35, 39, 47, 53, 4, "#2244dd");
+  limb(18, 55, 25, 56, 3, "#dd2222");                // Schuhe
+  limb(44, 53, 52, 52, 3, "#dd2222");
+  limb(32, 39, 37, 24, 7, "#e8281e");                // Oberkörper
+  limb(36, 26, 22, 14, 3, "#ffcc99");                // Arme fuchteln
+  limb(37, 26, 55, 13, 3, "#ffcc99");
+  disc(21, 13, 2, "#ffcc99"); disc(56, 12, 2, "#ffcc99");
+  disc(39, 13, 8, "#ffcc99");                        // Kopf
+  limb(32, 7, 46, 5, 3, "#5a3a1a");                  // Haare
+  dot(36, 12, 2, "#000"); dot(42, 11, 3, "#000");    // Augen (ungleich)
+  disc(40, 18, 2, "#000");                           // Mund: "Aaaah!"
+  return c;
+})();
+
+// Die Schüttung wächst in schmalen Spuren; die Steine überlappen sich, so entstehen keine Lücken
+const LANE = 24;
+let laneH = [];
+function newStone() {
   const size = [2, 3, 4, 5, 6][Math.floor(Math.random() * 5)];
+  const open = [];
+  laneH.forEach((h, l) => { if (h < sCanvas.height - 16) open.push(l); });
+  const lane = open.length ? open[Math.floor(Math.random() * open.length)] : 0;
   return {
-    x: Math.random() * sCanvas.width,
-    y: anywhere ? Math.random() * sCanvas.height : -size * 8 - Math.random() * sCanvas.height * 0.5,
-    size, v: 2 + Math.random() * 5, sp: stoneSprites[Math.floor(Math.random() * stoneSprites.length)], ph: Math.floor(Math.random() * 3)
+    lane, size,
+    x: lane * LANE + LANE / 2 - size * 4 + (Math.random() - 0.5) * 12,
+    y: -size * 12 - Math.random() * sCanvas.height * 0.7,   // startet oberhalb des sichtbaren Bereichs
+    v: 3 + Math.random() * 6,
+    sp: stoneSprites[Math.floor(Math.random() * stoneSprites.length)], ph: Math.floor(Math.random() * 3)
   };
 }
-function resizeStones() {
-  sCanvas.width = innerWidth;
-  sCanvas.height = innerHeight;
-  stones = Array.from({ length: Math.ceil(innerWidth / 6) }, () => newStone(true));
+
+function initStones() {
+  sCanvas.width = pCanvas.width = innerWidth;
+  sCanvas.height = pCanvas.height = innerHeight;
+  document.body.classList.remove("finale");
+  laneH = new Array(Math.ceil(innerWidth / LANE)).fill(0);
+  stones = Array.from({ length: Math.ceil(innerWidth / 5) }, () => newStone());
+  tiles = [];
+  stoneState = "falling";
 }
-function stoneFrame() {
-  if (!stoning) return;
-  sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+
+// Stein bleibt liegen, sobald er die Schüttung seiner Spur berührt
+function landStone(st, pw, ph) {
+  if (st.y + ph < sCanvas.height - laneH[st.lane]) return false;
+  const y = sCanvas.height - laneH[st.lane] - ph;
+  pCtx.imageSmoothingEnabled = false;
+  pCtx.drawImage(st.sp[0], Math.floor(st.x), y, pw, ph);
+  laneH[st.lane] += ph * 0.6;
+  return true;
+}
+
+function fallStep() {
   sCtx.imageSmoothingEnabled = false;
   for (let i = 0; i < stones.length; i++) {
     const st = stones[i];
@@ -429,15 +508,103 @@ function stoneFrame() {
     sCtx.imageSmoothingEnabled = false;
     sCtx.drawImage(st.sp[(Math.floor(performance.now() / 180) + st.ph) % 3], Math.floor(st.x), Math.floor(st.y), pw, ph);
     st.y += st.v;
-    if (st.y > sCanvas.height) stones[i] = newStone(false);
+    if (landStone(st, pw, ph)) stones[i] = newStone();
   }
-  requestAnimationFrame(stoneFrame);
+  // Bildschirm komplett bedeckt?
+  if (laneH.every(h => h >= sCanvas.height - 16)) {
+    stones = [];
+    pCtx.globalCompositeOperation = "destination-over";   // Lücken zwischen den Steinen dunkel füllen
+    pCtx.fillStyle = "#1c1450";
+    pCtx.fillRect(0, 0, pCanvas.width, pCanvas.height);
+    pCtx.globalCompositeOperation = "source-over";
+    sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+    exploded = false;
+    skateStart = performance.now();
+    stoneState = "skating";
+    document.body.classList.add("finale");   // Bild liegt jetzt hinter der Schüttung
+  }
 }
+
+// Die ganze Schüttung zerspringt in Brocken, die vom Aufprall weg fliegen
+function explode(ix, iy) {
+  const snap = document.createElement("canvas");
+  snap.width = pCanvas.width; snap.height = pCanvas.height;
+  snap.getContext("2d").drawImage(pCanvas, 0, 0);
+  pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
+  tiles = [];
+  for (let y = 0; y < snap.height; y += TILE) for (let x = 0; x < snap.width; x += TILE) {
+    const dx = x + TILE / 2 - ix, dy = y + TILE / 2 - iy, d = Math.hypot(dx, dy) || 1;
+    const sp = 10 + Math.random() * 18;
+    tiles.push({
+      snap, sx: x, sy: y, x, y,
+      vx: dx / d * sp + (Math.random() - 0.5) * 6,
+      vy: dy / d * sp - 6 - Math.random() * 10,
+      r: 0, vr: (Math.random() - 0.5) * 0.4
+    });
+  }
+}
+
+function skateStep(now) {
+  const W = sCanvas.width, H = sCanvas.height;
+  const t = now - skateStart;
+  const S = Math.max(2, Math.floor(Math.min(H * 0.4, 420) / 64)), sz = 64 * S;
+  const v = Math.min(1, t / SKATE_MS);
+  const cx = W * 0.1 + v * (W * 0.9 + sz / 2);      // taucht links auf und fährt nach rechts davon
+  const cy = H * 0.55 + Math.sin(v * 16) * H * 0.012;
+  const tilt = -0.08 + Math.sin(v * 24) * 0.06;
+
+  // Kaum erscheint er, zerspringt die ganze Schüttung
+  if (!exploded) { exploded = true; explode(W * 0.1, cy); }
+
+  sCtx.imageSmoothingEnabled = false;
+  tiles = tiles.filter(k => k.y < H + TILE * 2 && k.x > -TILE * 2 && k.x < W + TILE * 2);
+  for (const k of tiles) {
+    sCtx.save();
+    sCtx.translate(k.x + TILE / 2, k.y + TILE / 2);
+    sCtx.rotate(k.r);
+    sCtx.drawImage(k.snap, k.sx, k.sy, TILE, TILE, -TILE / 2, -TILE / 2, TILE, TILE);
+    sCtx.restore();
+    k.x += k.vx; k.y += k.vy; k.vy += 0.6; k.r += k.vr;
+  }
+
+  sCtx.save();
+  sCtx.translate(cx, cy);
+  sCtx.rotate(tilt);
+  sCtx.drawImage(skater, -sz / 2, -sz / 2, sz, sz);
+  sCtx.restore();
+
+  const bx = Math.max(10, Math.min(W - 270, cx - 40)), by = Math.max(10, cy - sz * 0.75);
+  sCtx.fillStyle = "#fff"; sCtx.fillRect(bx, by, 250, 44);
+  sCtx.strokeStyle = "#000"; sCtx.lineWidth = 4; sCtx.strokeRect(bx, by, 250, 44);
+  sCtx.fillStyle = "#000"; sCtx.font = "20px 'Press Start 2P', monospace"; sCtx.textBaseline = "middle";
+  sCtx.fillText("Mörpel-See", bx + 16, by + 24);
+
+  if (t >= SKATE_MS) { stoneState = "done"; sCtx.clearRect(0, 0, W, H); }
+}
+
+function startStoneLoop() {
+  const id = ++loopId;
+  const tick = now => {
+    if (!stoning || id !== loopId) return;
+    sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+    if (stoneState === "falling") fallStep();
+    else if (stoneState === "skating") skateStep(now);
+    if (stoneState !== "done") requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function setStones(on) {
   if (on === stoning) return;
   stoning = on;
-  if (on && !reduceMotion) { resizeStones(); stoneFrame(); }
-  else if (!on) sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+  if (on && !reduceMotion) { initStones(); startStoneLoop(); }
+  else if (!on) {
+    loopId++;
+    stoneState = "off";
+    document.body.classList.remove("finale");
+    sCtx.clearRect(0, 0, sCanvas.width, sCanvas.height);
+    pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
+  }
 }
 
 function currentPhase(today) {
@@ -478,7 +645,12 @@ function update() {
   stage.classList.remove("hit");
   if (phase === "party") { void stage.offsetWidth; stage.classList.add("hit"); }
 }
-window.addEventListener("resize", () => { update(); if (raining) resizeRain(); if (stoning) resizeStones(); });
+window.addEventListener("resize", () => { update(); if (raining) resizeRain();
+  // nur bei geänderter Breite neu aufsetzen (mobile Adressleisten lösen ständig Höhen-Resizes aus)
+  if (stoning && !reduceMotion && innerWidth !== sCanvas.width) {
+    if (stoneState === "falling") initStones();
+    else { sCanvas.width = pCanvas.width = innerWidth; sCanvas.height = pCanvas.height = innerHeight; }
+  } });
 window.addEventListener("load", update);
 update();
 setInterval(update, 60 * 1000);
