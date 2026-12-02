@@ -383,7 +383,13 @@ const stoneSprites = STONE_COLORS.map(([x, h, d]) => SHIMMER.map(spots => {
     g.fillStyle = "rgba(180,255,220,.55)";
     g.fillRect(sx - 1, sy, 1, 1); g.fillRect(sx + 1, sy, 1, 1); g.fillRect(sx, sy - 1, 1, 1); g.fillRect(sx, sy + 1, 1, 1);
   }
-  return c;
+  // um 90° gedreht (Spiegelung an der Diagonale: Licht bleibt oben links)
+  const r = document.createElement("canvas");
+  r.width = 8; r.height = 12;
+  const rg = r.getContext("2d");
+  rg.setTransform(0, 1, 1, 0, 0, 0);
+  rg.drawImage(c, 0, 0);
+  return r;
 }));
 // weicher Schein um den Stein
 const glow = (() => {
@@ -417,9 +423,9 @@ function stoneFrame() {
   sCtx.imageSmoothingEnabled = false;
   for (let i = 0; i < stones.length; i++) {
     const st = stones[i];
-    const pw = st.size * 12, ph = st.size * 8;
+    const pw = st.size * 8, ph = st.size * 12;
     sCtx.imageSmoothingEnabled = true;
-    sCtx.drawImage(glow, st.x - pw * 0.4, st.y - ph * 0.8, pw * 1.8, ph * 2.6);
+    sCtx.drawImage(glow, st.x - pw * 0.8, st.y - ph * 0.4, pw * 2.6, ph * 1.8);
     sCtx.imageSmoothingEnabled = false;
     sCtx.drawImage(st.sp[(Math.floor(performance.now() / 180) + st.ph) % 3], Math.floor(st.x), Math.floor(st.y), pw, ph);
     st.y += st.v;
